@@ -42,17 +42,18 @@ rare paths.
 - VerbFX ran its parameter smoother, voice-space mapping (`std::function`) and eleven
   `sqrtf` mix weights every sample: ~1.8 ms per 1 ms block, constantly dropping
   audio. Now every 16 samples (smoother retimed to match): ~390 us.
+- ChannelStrip: its compressor (`maxiDynamicsLite`) is replaced by an inline
+  feed-forward one using `FastMath::exp2`/`log2`; nothing in its audio path is in flash.
 - Result: no per-sample float-library calls left in any mode's audio path. Left:
-  ChannelStrip's `maxiConvert::dbsToAmp` (`powf`, below), Braykore's per-trigger
-  `powf`, and NautLinear's control-rate update.
+  Braykore's per-trigger `powf`, and NautLinear's control-rate update.
 
 ## Still to do
 
 ### memllib
 - `maximilian.cpp` functions used per sample live in flash because they are not
   inline: `maxiRingBuf::push`,
-  `maxiDynamicsLite::envToRatio`, `maxiConvert::ampToDbs`/`dbsToAmp` (ChannelStrip,
-  which also use double `log10`/`pow`). Inline them in the header, or mark them
+  `maxiDynamicsLite::envToRatio`, `maxiConvert::ampToDbs`/`dbsToAmp` (which also use
+  double `log10`/`pow`; no mode uses them per sample now). Inline them in the header, or mark them
   `__not_in_flash_func`.
 - `maxiFilter::bandpass` uses double `sqrt`/`pow`.
 

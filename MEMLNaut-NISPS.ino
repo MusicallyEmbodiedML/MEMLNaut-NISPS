@@ -303,7 +303,34 @@ struct ModeMLPeriod<T, std::void_t<decltype(T::kMLInferencePeriodUs)>> {
 };
 static constexpr uint32_t ML_INFERENCE_PERIOD_US = ModeMLPeriod<MEMLNAUT_MODE_TYPE>::us;
 
+#ifdef USE_TINYUSB
+// Run TinyUSB's task only from yield() between loop() passes, never from its software
+// interrupt. Adafruit TinyUSB on the RP2040/RP2350 runs tud_task() from a user IRQ after
+// each USB interrupt. Loop code also calls into TinyUSB (USB MIDI writePacket, Serial
+// writes) without its __usb_mutex, and both sides take TinyUSB's internal _usbd_mutex
+// (a plain mutex, wait forever) in usbd_edpt_claim(). If the task IRQ lands while loop
+// code holds it, the IRQ waits forever for code it preempted: core 0 deadlocks (screen
+// and controls freeze). It showed up with frequent USB MIDI output; found with a
+// watchdog/stall sampler on the reservoir branch. yield() runs the task under
+// __usb_mutex in thread context, so nothing can preempt it on this core. The library
+// keeps the IRQ number in a static, so find it: the only claimed and enabled user IRQ on
+// core 0.
+#include "hardware/irq.h"
+static void runUsbTaskFromLoopOnly() {
+  for (uint n = FIRST_USER_IRQ; n < FIRST_USER_IRQ + NUM_USER_IRQS; n++) {
+    if (user_irq_is_claimed(n) && irq_is_enabled(n)) irq_set_enabled(n, false);
+  }
+}
+#endif
+
 void loop() {
+#ifdef USE_TINYUSB
+  static bool usbTaskMoved = false;
+  if (!usbTaskMoved) {  // after setup: USB enumeration used the IRQ until now
+    usbTaskMoved = true;
+    runUsbTaskFromLoopOnly();
+  }
+#endif
 
   PERIODIC_RUN_US(
     PERF_BEGIN(MLSTATS);
